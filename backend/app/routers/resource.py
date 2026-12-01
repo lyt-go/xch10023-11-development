@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 
+from app.review import ReviewError, apply_credential_gate
 from app.schemas import ActionPayload, ActionResult, EntryPayload, PageResult
 from app.services import service_for
 
@@ -19,6 +20,20 @@ def require_service(module: str):
     if service is None:
         raise HTTPException(status_code=404, detail=f"未知业务模块：{module}")
     return service
+
+
+def _receipt_gate(request: Request, module: str, entry: dict, payload: ActionPayload) -> None:
+    """完成回执的结案以独立核对凭证为办理依据。
+
+    凭证从 ``X-Review-Credential`` 头读取；争议未清楚时，后续签收一律拒绝推进。
+    """
+    if module != "receipt" or payload.action.strip() != "签收回执":
+        return
+    reference = str(entry.get("投递编号") or "")
+    if not reference:
+        return
+    credential = request.headers.get("X-Review-Credential")
+    apply_credential_gate(reference, credential)
 
 
 @router.get("/{module}", response_model=PageResult[dict])
@@ -57,7 +72,7 @@ def export_entries(
     items, _ = service.list_entries(
         filters=filters, keyword=keyword, status=status, page=1, size=1_000_000)
     output = io.StringIO()
-    output.write("\ufeff")
+    output.write("﻿")
     writer = csv.writer(output, lineterminator="\n")
     writer.writerow(["id", *service.LIST_FIELDS, "status"])
     for item in items:
@@ -92,7 +107,12 @@ def create_entry(module: str, payload: EntryPayload) -> ActionResult:
 
 
 @router.post("/{module}/{entry_id}/actions", response_model=ActionResult)
-def run_action(module: str, entry_id: int, payload: ActionPayload) -> ActionResult:
+def run_action(
+    module: str, entry_id: int, payload: ActionPayload, request: Request
+) -> ActionResult:
     service = require_service(module)
+    entry = service.get_entry(entry_id)
+    if entry is not None:
+        _receipt_gate(request, module, entry, payload)
     entry, message = service.run_action(entry_id, payload.action.strip())
     return ActionResult(ok=entry is not None, message=message, entry=entry)

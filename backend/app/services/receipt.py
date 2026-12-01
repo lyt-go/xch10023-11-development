@@ -1,4 +1,8 @@
-"""完成回执领域服务：字段、状态和动作来自业务配置，数据处理骨架由基类复用。"""
+"""完成回执领域服务：字段、状态和动作来自业务配置，数据处理骨架由基类复用。
+
+签收回执是否推进结案由独立核对凭证决定，具体校验在资源路由与
+``app.review`` 中完成，本模块只保留通用骨架。
+"""
 from __future__ import annotations
 
 from app.services.base import BaseModuleService

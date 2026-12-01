@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.dispatch_feature import router as feature_router
 from app.intake import router as intake_router
+from app.review import router as review_router
 from app.config import settings
 from app.routers import ROUTERS
 from app.store import store
@@ -40,5 +41,6 @@ def overview() -> dict[str, object]:
 # 否则固定路径会被动态路径抢先匹配。
 app.include_router(feature_router)
 app.include_router(intake_router)
+app.include_router(review_router)
 for module in ROUTERS:
     app.include_router(module.router)

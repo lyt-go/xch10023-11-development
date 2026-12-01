@@ -24,6 +24,8 @@ class Lease(BaseModel):
 
 class Receipt(BaseModel):
     token: str = Field(min_length=1, max_length=100)
+    # 回执有争议时，完成投递必须以独立核对凭证为准；普通投递可留空。
+    credential: str | None = Field(default=None, max_length=200)
 
 
 @contextmanager
@@ -114,5 +116,23 @@ def acknowledge(job_id: int, receipt: Receipt):
             not row["done"] and row["expires"] <= time.time()
         ):
             raise HTTPException(409, "租约已失效，重新领取后确认")
+        if not row["done"]:
+            validate_completion(row["reference"], receipt.credential)
         conn.execute("UPDATE deliveries SET done=1 WHERE id=?", (job_id,))
         return dict(id=job_id, state="已完成")
+
+
+def validate_completion(reference: str, credential: str | None) -> None:
+    """完成投递的结案依据：有争议的回执必须持有效独立核对凭证。"""
+    from app.review import ReviewError, validate_credential
+
+    valid, reason = validate_credential(reference, credential)
+    if not valid:
+        raise ReviewError(
+            409,
+            "review_pending",
+            "完成回执存在未结清的争议，后续签收不能自行推进结案，"
+            "请先取得独立核对凭证",
+            reference=reference,
+            review_status=reason,
+        )
